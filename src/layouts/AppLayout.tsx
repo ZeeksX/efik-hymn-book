@@ -18,32 +18,34 @@ export const AppLayout: React.FC = () => {
 
       {/* Quiet footer */}
       <footer className="border-t border-border bg-surface py-8 mb-16 md:mb-0">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
-          <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 text-center sm:text-left">
-            <span className="font-serif font-bold text-foreground">Rehoboth Assembly Hymn Book</span>
-            <span className="hidden sm:inline text-border-strong">•</span>
-            <span className="text-center sm:text-left">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col lg:flex-row items-center justify-between gap-4 text-xs text-muted-foreground">
+          <div className="space-y-1 text-center lg:text-left">
+            <p className="font-serif font-bold text-foreground">Rehoboth Assembly Hymn Book</p>
+            <p>
               The Apostolic Church Nigeria · Great-Ilasa District, Great-Ilasa Area, LAWMNA Territory
-            </span>
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
-            <Link to="/about" className="hover:text-foreground transition-colors focus-ring rounded-sm">
+          <nav
+            aria-label="Footer links"
+            className="flex flex-wrap items-center justify-center lg:justify-end gap-x-5 gap-y-2 shrink-0"
+          >
+            <Link to="/about" className="whitespace-nowrap hover:text-foreground transition-colors focus-ring rounded-sm">
               About &amp; Sources
             </Link>
-            <Link to="/privacy" className="hover:text-foreground transition-colors focus-ring rounded-sm">
+            <Link to="/privacy" className="whitespace-nowrap hover:text-foreground transition-colors focus-ring rounded-sm">
               Privacy Policy
             </Link>
-            <Link to="/terms" className="hover:text-foreground transition-colors focus-ring rounded-sm">
+            <Link to="/terms" className="whitespace-nowrap hover:text-foreground transition-colors focus-ring rounded-sm">
               Terms &amp; Conditions
             </Link>
-            <Link to="/settings" className="hover:text-foreground transition-colors focus-ring rounded-sm">
+            <Link to="/settings" className="whitespace-nowrap hover:text-foreground transition-colors focus-ring rounded-sm">
               Settings
             </Link>
-            <Link to="/admin" className="hover:text-foreground transition-colors focus-ring rounded-sm">
+            <Link to="/admin" className="whitespace-nowrap hover:text-foreground transition-colors focus-ring rounded-sm">
               Admin
             </Link>
-          </div>
+          </nav>
         </div>
       </footer>
 

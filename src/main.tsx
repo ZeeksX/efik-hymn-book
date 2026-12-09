@@ -26,6 +26,17 @@ if (import.meta.env.DEV && 'serviceWorker' in navigator) {
   })
 }
 
+// Automatically recover once if a user's open tab tries to load a lazy chunk
+// from a previous deployment that was replaced on the server.
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault()
+  const key = 'efik_hymns_chunk_reloaded'
+  if (!sessionStorage.getItem(key)) {
+    sessionStorage.setItem(key, '1')
+    window.location.reload()
+  }
+})
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

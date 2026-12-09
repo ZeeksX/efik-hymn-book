@@ -1,5 +1,23 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ComponentType } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+
+function lazyWithRetry<T extends ComponentType>(
+  importer: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (error) {
+      const key = 'efik_hymns_chunk_reloaded';
+      if (typeof window !== 'undefined' && !sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, '1');
+        window.location.reload();
+        return new Promise<{ default: T }>(() => {});
+      }
+      throw error;
+    }
+  });
+}
 import { ThemeProvider } from './context/ThemeContext';
 import { AppProvider } from './context/AppContext';
 import { AuthProvider } from './context/AuthContext';
@@ -16,58 +34,58 @@ import { HymnDetailPage } from './pages/HymnDetailPage';
 import { SearchPage } from './pages/SearchPage';
 
 /* -------- Lazy routes: heavy / less-frequent / admin -------- */
-const PresentationPage = lazy(() =>
+const PresentationPage = lazyWithRetry(() =>
   import('./pages/PresentationPage').then((m) => ({ default: m.PresentationPage }))
 );
-const CategoriesPage = lazy(() =>
+const CategoriesPage = lazyWithRetry(() =>
   import('./pages/CategoriesPage').then((m) => ({ default: m.CategoriesPage }))
 );
-const CategoryDetailPage = lazy(() =>
+const CategoryDetailPage = lazyWithRetry(() =>
   import('./pages/CategoryDetailPage').then((m) => ({ default: m.CategoryDetailPage }))
 );
-const FavoritesPage = lazy(() =>
+const FavoritesPage = lazyWithRetry(() =>
   import('./pages/FavoritesPage').then((m) => ({ default: m.FavoritesPage }))
 );
-const HistoryPage = lazy(() =>
+const HistoryPage = lazyWithRetry(() =>
   import('./pages/HistoryPage').then((m) => ({ default: m.HistoryPage }))
 );
-const SettingsPage = lazy(() =>
+const SettingsPage = lazyWithRetry(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
-const AboutPage = lazy(() =>
+const AboutPage = lazyWithRetry(() =>
   import('./pages/AboutPage').then((m) => ({ default: m.AboutPage }))
 );
-const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
-const PrivacyPolicyPage = lazy(() =>
+const LoginPage = lazyWithRetry(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const PrivacyPolicyPage = lazyWithRetry(() =>
   import('./pages/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage }))
 );
-const TermsPage = lazy(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })));
-const NotFoundPage = lazy(() =>
+const TermsPage = lazyWithRetry(() => import('./pages/TermsPage').then((m) => ({ default: m.TermsPage })));
+const NotFoundPage = lazyWithRetry(() =>
   import('./pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage }))
 );
 
-const AdminDashboardPage = lazy(() =>
+const AdminDashboardPage = lazyWithRetry(() =>
   import('./pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
-const AdminHymnsPage = lazy(() =>
+const AdminHymnsPage = lazyWithRetry(() =>
   import('./pages/admin/AdminHymnsPage').then((m) => ({ default: m.AdminHymnsPage }))
 );
-const HymnEditorPage = lazy(() =>
+const HymnEditorPage = lazyWithRetry(() =>
   import('./pages/admin/HymnEditorPage').then((m) => ({ default: m.HymnEditorPage }))
 );
-const AdminCategoriesPage = lazy(() =>
+const AdminCategoriesPage = lazyWithRetry(() =>
   import('./pages/admin/AdminCategoriesPage').then((m) => ({ default: m.AdminCategoriesPage }))
 );
-const AdminCorrectionsPage = lazy(() =>
+const AdminCorrectionsPage = lazyWithRetry(() =>
   import('./pages/admin/AdminCorrectionsPage').then((m) => ({ default: m.AdminCorrectionsPage }))
 );
-const AdminUsersPage = lazy(() =>
+const AdminUsersPage = lazyWithRetry(() =>
   import('./pages/admin/AdminUsersPage').then((m) => ({ default: m.AdminUsersPage }))
 );
-const AdminAudioPage = lazy(() =>
+const AdminAudioPage = lazyWithRetry(() =>
   import('./pages/admin/AdminAudioPage').then((m) => ({ default: m.AdminAudioPage }))
 );
-const AdminSettingsPage = lazy(() =>
+const AdminSettingsPage = lazyWithRetry(() =>
   import('./pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage }))
 );
 

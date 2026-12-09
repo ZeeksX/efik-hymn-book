@@ -141,6 +141,18 @@ export const SettingsPage: React.FC = () => {
 
         <div className="flex items-center justify-between gap-4 py-1">
           <div>
+            <p className="text-sm font-medium text-foreground">Repeat Chorus After Every Verse</p>
+            <p className="text-xs text-muted-foreground mt-0.5">Show the chorus below every verse in hymns that have one.</p>
+          </div>
+          <Switch
+            checked={readerSettings.repeatChorus}
+            onChange={(v) => updateReaderSettings({ repeatChorus: v })}
+            label="Repeat chorus after every verse"
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-4 py-1">
+          <div>
             <p className="text-sm font-medium text-foreground">Show Verse Numbers</p>
             <p className="text-xs text-muted-foreground mt-0.5">Display numbers beside each verse.</p>
           </div>

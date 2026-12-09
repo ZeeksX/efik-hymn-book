@@ -39,8 +39,8 @@ export const FavoriteButton: React.FC<FavoriteButtonProps> = ({
       title={active ? 'Remove from Favourites' : 'Add to Favourites'}
       className={`inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors duration-150 focus-ring ${
         showLabel
-          ? 'px-3 h-9 text-sm font-medium border border-border bg-surface hover:border-border-strong'
-          : 'p-2'
+          ? 'px-3 min-h-11 text-sm font-medium border border-border bg-surface hover:border-border-strong'
+          : 'min-h-11 min-w-11'
       } ${
         active
           ? 'text-danger'

@@ -1,35 +1,38 @@
 import React, { useMemo, useState } from 'react';
 import { Clock, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { hymnService } from '../services/hymnService';
-import { HymnList } from '../components/HymnList';
-import { Button, ConfirmDialog } from '../components/ui';
-
-interface HymnGroup {
-  label: string;
-  hymnIds: string[];
-}
+import { Button, ConfirmDialog, EmptyState, HymnListSkeleton } from '../components/ui';
+import { parseHymnNumber, useEfikHymns } from '../features/hymns/efikHymnStore';
+import { VirtualHymnList } from '../features/hymns/VirtualHymnList';
 
 export const HistoryPage: React.FC = () => {
   const { recentlyViewed, clearRecentlyViewed } = useApp();
+  const { byNumber, loading } = useEfikHymns();
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const groups = useMemo<HymnGroup[]>(() => {
-    // recentlyViewed is most-recent-first but carries no timestamps; split into
-    // stable display groups by position (recent activity is front-loaded).
-    if (recentlyViewed.length === 0) return [];
-    return [
-      { label: 'Today', hymnIds: recentlyViewed.slice(0, 4) },
-      { label: 'Earlier', hymnIds: recentlyViewed.slice(4) },
-    ].filter((g) => g.hymnIds.length > 0);
-  }, [recentlyViewed]);
+  const recentItems = useMemo(() => {
+    if (!byNumber) return [];
+    const seen = new Set<number>();
+    const items = [];
+    for (const id of recentlyViewed) {
+      const n = parseHymnNumber(id);
+      if (n !== null && !seen.has(n)) {
+        seen.add(n);
+        const hymn = byNumber.get(n);
+        if (hymn) items.push({ hymn });
+      }
+    }
+    return items;
+  }, [recentlyViewed, byNumber]);
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-h1 text-foreground">Recently Viewed</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Hymns you have opened on this device.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            The last 20 hymns you have opened on this device.
+          </p>
         </div>
 
         {recentlyViewed.length > 0 && (
@@ -37,36 +40,26 @@ export const HistoryPage: React.FC = () => {
             variant="ghost"
             size="sm"
             onClick={() => setConfirmOpen(true)}
-            className="text-muted-foreground hover:text-danger shrink-0"
+            className="text-muted-foreground hover:text-danger shrink-0 min-h-11"
           >
-            <Trash2 size={14} />
+            <Trash2 size={14} aria-hidden />
             Clear History
           </Button>
         )}
       </div>
 
-      {recentlyViewed.length > 0 ? (
-        <div className="space-y-7">
-          {groups.map((group) => (
-            <section key={group.label} aria-labelledby={`history-${group.label}`}>
-              <h2
-                id={`history-${group.label}`}
-                className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-subtle-foreground mb-2.5"
-              >
-                <Clock size={13} />
-                {group.label}
-              </h2>
-              <HymnList hymns={hymnService.getHymnsByIds(group.hymnIds)} />
-            </section>
-          ))}
-        </div>
+      {loading ? (
+        <HymnListSkeleton count={5} />
+      ) : recentItems.length > 0 ? (
+        <VirtualHymnList items={recentItems} />
       ) : (
-        <HymnList
-          hymns={[]}
-          emptyTitle="No recently viewed hymns"
-          emptyDescription="Hymns you open will appear here so you can find them again quickly."
-          emptyActionLabel="Browse Hymns"
-          emptyActionTo="/hymns"
+        <EmptyState
+          icon={Clock}
+          title="No recently viewed hymns"
+          description="Hymns you open will appear here so you can find them again quickly."
+          actionLabel="Browse Hymns"
+          actionTo="/hymns"
+          compact
         />
       )}
 

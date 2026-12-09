@@ -1,282 +1,471 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
-  Share2,
-  MoreHorizontal,
-  Copy,
-  Check,
-  Presentation,
+  ArrowRight,
   BookOpen,
-  Minus,
-  Plus,
+  Heart,
+  Share2,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { Verse } from '../features/hymns/Verse';
 import { Chorus } from '../features/hymns/Chorus';
-import { EmptyState, Dropdown, DropdownItem, DropdownSeparator } from '../components/ui';
-import { hymnService } from '../services/hymnService';
-import { useApp } from '../context/AppContext';
-import { useToast } from '../components/ui';
-import { PreviousNextNavigation } from '../components/PreviousNextNavigation';
+import { ReaderControlsSheet } from '../features/hymns/ReaderControlsSheet';
+import {
+  parseHymnNumber,
+  toHymnStorageId,
+  useEfikHymns,
+} from '../features/hymns/efikHymnStore';
+import {
+  buildHymnDisplayBlocks,
+  isChantHymn,
+} from '../features/hymns/hymnLogic';
+import { EmptyState, HymnReaderSkeleton, useToast } from '../components/ui';
 import { HymnNumber } from '../components/HymnNumber';
-import { CategoryChip } from '../components/CategoryChip';
-import type { TextSize } from '../types/hymn';
+import { useApp } from '../context/AppContext';
+import { useWakeLock } from '../hooks/useWakeLock';
+import { formatHymnNumber } from '../utils/formatters';
+import type { LineSpacing } from '../types/hymn';
 
-const SIZES: TextSize[] = ['sm', 'md', 'lg', 'xl'];
+const LINE_SPACING_CLASS: Record<LineSpacing, string> = {
+  compact: 'leading-normal',
+  normal: 'leading-relaxed',
+  relaxed: 'leading-loose',
+};
+
+const SWIPE_THRESHOLD_PX = 64;
 
 export const HymnDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { isFavorite, toggleFavorite, addRecentlyViewed, readerSettings, setTextSize } = useApp();
+  const { isFavorite, toggleFavorite, addRecentlyViewed, readerSettings } = useApp();
   const { toast } = useToast();
+  const { hymns, byNumber, loading, error } = useEfikHymns();
 
-  const [copied, setCopied] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [selectedPart, setSelectedPart] = useState<{ hymnNumber: number; part: string } | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const { isSupported: wakeLockSupported, isActive: wakeLockActive } = useWakeLock(
+    readerSettings.keepScreenAwake
+  );
+
+  const hymnNumber = useMemo(() => parseHymnNumber(id), [id]);
 
   const hymn = useMemo(() => {
-    if (!id) return undefined;
-    return hymnService.getHymnById(id) || hymnService.getHymnByNumber(parseInt(id, 10));
-  }, [id]);
+    if (hymnNumber === null || !byNumber) return undefined;
+    return byNumber.get(hymnNumber);
+  }, [hymnNumber, byNumber]);
+
+  const { prev, next } = useMemo(() => {
+    if (!hymn || hymns.length === 0) return { prev: null, next: null };
+    const idx = hymns.findIndex((h) => h.number === hymn.number);
+    if (idx === -1) return { prev: null, next: null };
+    return {
+      prev: idx > 0 ? hymns[idx - 1] : null,
+      next: idx < hymns.length - 1 ? hymns[idx + 1] : null,
+    };
+  }, [hymn, hymns]);
+
+  const storageId = hymn ? toHymnStorageId(hymn.number) : '';
 
   useEffect(() => {
     if (hymn) {
-      addRecentlyViewed(hymn.id);
-      document.title = `Hymn ${hymn.number}: ${hymn.title} | Rehoboth Assembly Hymn Book`;
+      addRecentlyViewed(toHymnStorageId(hymn.number));
+      document.title = `Hymn ${hymn.number}: ${hymn.title} | Efik Hymn Book`;
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
     return () => {
       document.title = 'Rehoboth Assembly Hymn Book';
     };
   }, [hymn, addRecentlyViewed]);
 
-  const { prev, next } = useMemo(() => {
-    if (!hymn) return { prev: null, next: null };
-    return hymnService.getAdjacentHymns(hymn.number);
-  }, [hymn]);
+  // Keyboard arrow navigation between previous and next hymns
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (controlsOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'ArrowLeft' && prev) {
+        e.preventDefault();
+        navigate(`/hymns/${prev.number}`);
+      } else if (e.key === 'ArrowRight' && next) {
+        e.preventDefault();
+        navigate(`/hymns/${next.number}`);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [controlsOpen, prev, next, navigate]);
 
-  const sizeIndex = SIZES.indexOf(readerSettings.textSize);
+  const displayBlocks = useMemo(() => {
+    if (!hymn) return [];
+    return buildHymnDisplayBlocks(hymn, readerSettings.repeatChorus);
+  }, [hymn, readerSettings.repeatChorus]);
+
+  const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  }, []);
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent) => {
+      const start = touchStartRef.current;
+      touchStartRef.current = null;
+      if (!start || e.changedTouches.length !== 1) return;
+
+      const deltaX = e.changedTouches[0].clientX - start.x;
+      const deltaY = e.changedTouches[0].clientY - start.y;
+
+      // Require clear horizontal intent so vertical scrolling is never hijacked
+      if (
+        Math.abs(deltaX) < SWIPE_THRESHOLD_PX ||
+        Math.abs(deltaX) < Math.abs(deltaY) * 1.5
+      ) {
+        return;
+      }
+
+      if (deltaX < 0 && next) {
+        navigate(`/hymns/${next.number}`);
+      } else if (deltaX > 0 && prev) {
+        navigate(`/hymns/${prev.number}`);
+      }
+    },
+    [next, prev, navigate]
+  );
+
+  const activePart =
+    hymn && selectedPart?.hymnNumber === hymn.number
+      ? selectedPart.part
+      : (hymn?.parts?.[0] ?? null);
+
+  const handleJumpToPart = (part: string) => {
+    if (hymn) {
+      setSelectedPart({ hymnNumber: hymn.number, part });
+    }
+    const el = document.getElementById(`part-${part}`);
+    if (!el) return;
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
+  };
 
   const handleShare = async () => {
     if (!hymn) return;
     const shareData = {
       title: `Hymn ${hymn.number}: ${hymn.title}`,
-      text: `Read Hymn ${hymn.number} (${hymn.title}) on the Rehoboth Assembly Hymn Book:`,
+      text: `Hymn ${hymn.number}: ${hymn.title}`,
       url: window.location.href,
     };
+
     if (navigator.share) {
       try {
         await navigator.share(shareData);
+        return;
       } catch {
-        // User dismissed
+        // User dismissed native share sheet
+        return;
       }
-    } else {
-      copyLyrics();
+    }
+
+    const plainText = [
+      `Hymn ${hymn.number}: ${hymn.title}`,
+      '',
+      ...hymn.verses.flatMap((block) =>
+        block.type === 'chorus'
+          ? ['Chorus:', ...block.lines, '']
+          : [`${block.number}.`, ...block.lines, '']
+      ),
+    ].join('\n');
+
+    try {
+      await navigator.clipboard.writeText(plainText);
+      toast('Hymn copied to clipboard', 'success');
+    } catch {
+      toast('Unable to share on this browser', 'error');
     }
   };
 
-  const copyLyrics = () => {
+  const handleToggleFavourite = () => {
     if (!hymn) return;
-    const text = [
-      `Hymn ${hymn.number}: ${hymn.title}`,
-      hymn.alternateTitle ? `(${hymn.alternateTitle})` : '',
-      '',
-      ...hymn.verses.flatMap((v) => [`Verse ${v.number}:`, ...v.lines, '']),
-      hymn.chorus ? ['Chorus:', ...hymn.chorus, ''] : [],
-      'From the Rehoboth Assembly Hymn Book',
-    ]
-      .filter(Boolean)
-      .join('\n');
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    toast('Lyrics copied to clipboard', 'success');
-    setTimeout(() => setCopied(false), 2000);
+    const nowActive = !isFavorite(storageId);
+    toggleFavorite(storageId);
+    toast(
+      nowActive ? 'Added to Favourites' : 'Removed from Favourites',
+      nowActive ? 'success' : 'info'
+    );
   };
 
-  const toggleFavourite = () => {
-    if (!hymn) return;
-    const nowActive = !isFavorite(hymn.id);
-    toggleFavorite(hymn.id);
-    toast(nowActive ? 'Added to Favourites' : 'Removed from Favourites', nowActive ? 'success' : 'info');
-  };
-
-  if (!hymn) {
+  if (loading) {
     return (
-      <EmptyState
-        icon={BookOpen}
-        title="Hymn not found"
-        description={`We could not find a hymn with the identifier "${id}". It may not exist in this edition.`}
-        actionLabel="Browse all hymns"
-        actionTo="/hymns"
-      />
+      <div className="max-w-prose mx-auto py-4">
+        <HymnReaderSkeleton />
+      </div>
     );
   }
 
-  const favorited = isFavorite(hymn.id);
-  const scriptureText = hymn.scripture?.text;
-  const scriptureRef = hymn.scripture?.reference;
+  if (error || !hymn) {
+    return (
+      <div className="max-w-prose mx-auto py-6">
+        <EmptyState
+          icon={BookOpen}
+          title={error ? 'Could not load hymn' : 'Hymn not found'}
+          description={
+            error
+              ? 'Please check your connection and try reloading.'
+              : `We could not find Hymn "${id}". Valid hymn numbers are 1–366.`
+          }
+          actionLabel="Browse all hymns"
+          actionTo="/hymns"
+        />
+      </div>
+    );
+  }
 
-  const iconBtn =
-    'h-9 w-9 rounded-[10px] border border-border bg-surface hover:bg-surface-secondary text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors focus-ring disabled:opacity-40 disabled:pointer-events-none';
+  const favorited = isFavorite(storageId);
+  const textSizeClass = `hymn-size-${readerSettings.textSize}`;
+  const lineSpacingClass =
+    LINE_SPACING_CLASS[readerSettings.lineSpacing] ?? 'leading-relaxed';
+  const chant = isChantHymn(hymn);
+
+  const actionBtnClass =
+    'min-h-11 min-w-11 rounded-xl border border-border bg-surface hover:bg-surface-secondary text-muted-foreground hover:text-foreground inline-flex items-center justify-center transition-colors focus-ring';
 
   return (
-    <div className="max-w-[780px] mx-auto">
-      {/* Top row: back + reader actions */}
-      <div className="flex items-center justify-between gap-3 mb-6">
+    <div
+      className="max-w-prose mx-auto"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
+      {/* Top action bar */}
+      <div className="flex items-center justify-between gap-2 mb-5">
         <Link
           to="/hymns"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors focus-ring rounded-md"
+          aria-label="Back to hymn list"
+          className="inline-flex items-center gap-2 min-h-11 pr-3 pl-2 -ml-2 rounded-xl text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-surface-secondary transition-colors focus-ring"
         >
-          <ArrowLeft size={16} />
-          <span>Back to Hymns</span>
+          <ArrowLeft size={18} aria-hidden />
+          <span>Hymns</span>
         </Link>
 
-        <div className="flex items-center gap-1.5">
-          {/* Text size stepper */}
-          <div
-            className="flex items-center rounded-[10px] border border-border bg-surface overflow-hidden"
-            role="group"
-            aria-label="Adjust text size"
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setControlsOpen(true)}
+            aria-label="Reading settings"
+            title="Reading settings"
+            className={`${actionBtnClass} px-3 gap-1.5`}
           >
-            <button
-              type="button"
-              onClick={() => setTextSize(SIZES[Math.max(0, sizeIndex - 1)])}
-              disabled={sizeIndex === 0}
-              aria-label="Decrease text size"
-              className={iconBtn + ' border-0 border-r border-border rounded-none'}
-            >
-              <Minus size={14} />
-            </button>
-            <span className="px-2 text-[11px] font-semibold text-subtle-foreground w-9 text-center tabular-nums" aria-hidden>
-              {sizeIndex + 1}/4
-            </span>
-            <button
-              type="button"
-              onClick={() => setTextSize(SIZES[Math.min(SIZES.length - 1, sizeIndex + 1)])}
-              disabled={sizeIndex === SIZES.length - 1}
-              aria-label="Increase text size"
-              className={iconBtn + ' border-0 rounded-none'}
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-
-          <button type="button" onClick={handleShare} aria-label="Share hymn" title="Share hymn" className={iconBtn}>
-            <Share2 size={15} />
+            <SlidersHorizontal size={17} aria-hidden />
+            <span className="text-xs font-semibold">Aa</span>
           </button>
 
           <button
             type="button"
-            onClick={toggleFavourite}
+            onClick={handleShare}
+            aria-label="Share hymn"
+            title="Share hymn"
+            className={actionBtnClass}
+          >
+            <Share2 size={17} aria-hidden />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleFavourite}
             aria-label={favorited ? 'Remove from Favourites' : 'Add to Favourites'}
             aria-pressed={favorited}
             title={favorited ? 'Remove from Favourites' : 'Add to Favourites'}
-            className={`${iconBtn} ${favorited ? 'text-danger' : ''}`}
+            className={`${actionBtnClass} ${favorited ? 'text-danger' : ''}`}
           >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill={favorited ? 'currentColor' : 'none'}
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
+            <Heart
+              size={18}
+              className={favorited ? 'fill-current' : ''}
               aria-hidden
-            >
-              <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-            </svg>
+            />
           </button>
-
-          {/* More options */}
-          <Dropdown
-            trigger={
-              <button type="button" aria-label="More options" className={iconBtn}>
-                <MoreHorizontal size={15} />
-              </button>
-            }
-          >
-            {(close) => (
-              <>
-                <DropdownItem
-                  icon={copied ? <Check className="text-success" /> : <Copy />}
-                  onClick={() => {
-                    copyLyrics();
-                    close();
-                  }}
-                >
-                  {copied ? 'Copied!' : 'Copy Lyrics'}
-                </DropdownItem>
-                <DropdownSeparator />
-                <DropdownItem
-                  icon={<Presentation />}
-                  onClick={() => navigate(`/hymns/${hymn.id}/present`)}
-                >
-                  Presentation Mode
-                </DropdownItem>
-              </>
-            )}
-          </Dropdown>
         </div>
       </div>
 
-      {/* Hymn header */}
-      <header className="pb-8 mb-2 border-b border-border">
+      {/* Hymn header: large number + title */}
+      <header className="pb-6 border-b border-border">
         <HymnNumber number={hymn.number} size="hero" />
-        <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-foreground mt-3">
-          {hymn.title}
-        </h1>
-        {hymn.alternateTitle && (
-          <p className="mt-1.5 font-serif italic text-base sm:text-lg text-muted-foreground">
-            {hymn.alternateTitle}
-          </p>
-        )}
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <CategoryChip label={hymn.category} to="/categories" />
-          {hymn.tune && (
-            <span className="text-xs text-subtle-foreground">
-              Tune: <span className="italic">{hymn.tune}</span>
-            </span>
-          )}
-          {hymn.meter && (
-            <span className="text-xs text-subtle-foreground font-mono">{hymn.meter}</span>
-          )}
-        </div>
+        <h1 className="text-h1 text-foreground mt-3">{hymn.title}</h1>
       </header>
 
-      {/* Verses — whitespace over cards */}
-      <article className="py-8" aria-label="Hymn lyrics">
-        {hymn.verses.map((verse, index) => (
-          <React.Fragment key={verse.number}>
-            <Verse verse={verse} textSizeClass={`hymn-size-${readerSettings.textSize}`} isSerif={readerSettings.serifLyrics} showNumber={readerSettings.showVerseNumbers} />
-            {hymn.chorus && index === 0 && (
+      {/* Parts switcher (Hymns 16, 96, 99) */}
+      {hymn.parts && hymn.parts.length > 0 && (
+        <nav
+          aria-label="Hymn parts"
+          className="mt-5 flex items-center gap-2"
+        >
+          <span className="text-xs font-semibold uppercase tracking-wider text-subtle-foreground mr-1">
+            Parts
+          </span>
+          {hymn.parts.map((part) => {
+            const isActive = activePart === part;
+            return (
+              <button
+                key={part}
+                type="button"
+                onClick={() => handleJumpToPart(part)}
+                className={`min-h-11 px-4 rounded-full text-sm font-semibold border transition-colors focus-ring ${
+                  isActive
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-surface text-muted-foreground border-border hover:text-foreground hover:border-border-strong'
+                }`}
+              >
+                {part}
+              </button>
+            );
+          })}
+        </nav>
+      )}
+
+      {/* Hymn body */}
+      <article className="py-6" aria-label={`Hymn ${hymn.number} lyrics`}>
+        {chant ? (
+          /* Hymn 366: 23 short prose lines rendered as numbered lines */
+          <ol className="space-y-3" aria-label="Numbered chant lines">
+            {hymn.verses.map((block, index) => {
+              if (block.type !== 'verse') return null;
+              return (
+                <li
+                  key={`chant-${block.number}-${index}`}
+                  className="flex gap-3 sm:gap-4 items-baseline"
+                >
+                  <span className="shrink-0 w-7 font-mono text-sm font-bold text-accent text-right select-none tabular-nums">
+                    {block.number}.
+                  </span>
+                  <p
+                    className={`flex-1 min-w-0 text-foreground ${textSizeClass} ${lineSpacingClass} ${
+                      readerSettings.serifLyrics ? 'font-serif' : 'font-sans'
+                    }`}
+                  >
+                    {block.lines.join(' ')}
+                  </p>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          displayBlocks.map((block) => {
+            if (block.kind === 'part-heading') {
+              return (
+                <h2
+                  key={block.key}
+                  id={`part-${block.part}`}
+                  className="text-h2 text-primary mt-8 first:mt-2 mb-4 pb-2 border-b border-border scroll-mt-24"
+                >
+                  {block.part}
+                </h2>
+              );
+            }
+
+            if (block.kind === 'verse') {
+              return (
+                <Verse
+                  key={block.key}
+                  verse={block.verse}
+                  textSizeClass={textSizeClass}
+                  lineSpacingClass={lineSpacingClass}
+                  isSerif={readerSettings.serifLyrics}
+                  showNumber={readerSettings.showVerseNumbers}
+                />
+              );
+            }
+
+            return (
               <Chorus
-                lines={hymn.chorus}
-                englishLines={hymn.englishChorus}
-                textSizeClass={`hymn-size-${readerSettings.textSize}`}
+                key={block.key}
+                lines={block.chorus.lines}
+                textSizeClass={textSizeClass}
+                lineSpacingClass={lineSpacingClass}
                 isSerif={readerSettings.serifLyrics}
               />
-            )}
-          </React.Fragment>
-        ))}
-
-        {/* Amen */}
-        <p className="mt-10 sm:pl-10 font-serif text-sm font-bold tracking-[0.25em] text-accent uppercase select-none">
-          Amen
-        </p>
-
-        {/* Optional scripture — quiet aside, not a card */}
-        {scriptureText && scriptureRef && (
-          <aside className="mt-10 max-w-xl border-l-2 border-accent/50 pl-4">
-            <blockquote className="font-serif italic text-sm sm:text-base text-muted-foreground leading-relaxed">
-              “{scriptureText}”
-            </blockquote>
-            <cite className="block mt-1 not-italic text-[11px] font-semibold uppercase tracking-wider text-subtle-foreground">
-              {scriptureRef}
-            </cite>
-          </aside>
+            );
+          })
         )}
       </article>
 
-      {/* Prev / next */}
-      <PreviousNextNavigation prevHymn={prev} nextHymn={next} />
+      {/* Bottom Previous / Next bar */}
+      <nav
+        aria-label="Previous and next hymn"
+        className="pt-6 pb-2 border-t border-border mt-2"
+      >
+        <div className="grid grid-cols-2 gap-3">
+          {prev ? (
+            <Link
+              to={`/hymns/${prev.number}`}
+              aria-label={`Previous hymn: ${prev.number}, ${prev.title}`}
+              className="group min-h-14 flex items-center gap-2.5 p-3 rounded-xl border border-border bg-surface hover:bg-surface-secondary hover:border-border-strong transition-colors text-left focus-ring"
+            >
+              <ArrowLeft
+                size={18}
+                className="text-subtle-foreground group-hover:text-primary transition-colors shrink-0"
+                aria-hidden
+              />
+              <div className="min-w-0">
+                <span className="block text-xs font-semibold text-subtle-foreground tabular-nums">
+                  Prev · {formatHymnNumber(prev.number)}
+                </span>
+                <span className="block font-serif text-sm font-semibold text-foreground group-hover:text-primary truncate transition-colors">
+                  {prev.title}
+                </span>
+              </div>
+            </Link>
+          ) : (
+            <div />
+          )}
+
+          {next ? (
+            <Link
+              to={`/hymns/${next.number}`}
+              aria-label={`Next hymn: ${next.number}, ${next.title}`}
+              className="group min-h-14 flex items-center justify-end gap-2.5 p-3 rounded-xl border border-border bg-surface hover:bg-surface-secondary hover:border-border-strong transition-colors text-right focus-ring"
+            >
+              <div className="min-w-0">
+                <span className="block text-xs font-semibold text-subtle-foreground tabular-nums">
+                  Next · {formatHymnNumber(next.number)}
+                </span>
+                <span className="block font-serif text-sm font-semibold text-foreground group-hover:text-primary truncate transition-colors">
+                  {next.title}
+                </span>
+              </div>
+              <ArrowRight
+                size={18}
+                className="text-subtle-foreground group-hover:text-primary transition-colors shrink-0"
+                aria-hidden
+              />
+            </Link>
+          ) : (
+            <div />
+          )}
+        </div>
+
+        <p className="text-center text-xs text-subtle-foreground mt-3 sm:hidden">
+          Swipe left or right to switch hymns
+        </p>
+      </nav>
+
+      {/* Reading controls bottom sheet */}
+      <ReaderControlsSheet
+        open={controlsOpen}
+        onClose={() => setControlsOpen(false)}
+        wakeLockSupported={wakeLockSupported}
+        wakeLockActive={wakeLockActive}
+      />
     </div>
   );
 };

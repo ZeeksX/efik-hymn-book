@@ -8,6 +8,8 @@ const THEME_KEY = 'efik_hymns_theme';
 
 const DEFAULT_SETTINGS: ReaderSettings = {
   textSize: 'md',
+  lineSpacing: 'normal',
+  repeatChorus: true,
   keepScreenAwake: false,
   serifLyrics: false,
   showVerseNumbers: true,
@@ -71,7 +73,7 @@ export const storageService = {
   addRecentlyViewed(id: string): string[] {
     try {
       const recents = this.getRecentlyViewed().filter((item) => item !== id);
-      const updated = [id, ...recents].slice(0, 12);
+      const updated = [id, ...recents].slice(0, 20);
       localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(updated));
       return updated;
     } catch {

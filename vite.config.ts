@@ -17,7 +17,7 @@ export default defineConfig({
       devOptions: {
         enabled: false,
       },
-      includeAssets: ['favicon.svg', 'pwa-192x192.svg', 'pwa-512x512.svg'],
+      includeAssets: ['rehoboth-logo.jpg'],
       manifest: {
         name: 'Rehoboth Assembly Hymn Book — Ñwed Ikwọ Efik',
         short_name: 'Rehoboth Hymns',
@@ -28,15 +28,15 @@ export default defineConfig({
         orientation: 'portrait-primary',
         icons: [
           {
-            src: '/pwa-192x192.svg',
+            src: '/rehoboth-logo.jpg',
             sizes: '192x192',
-            type: 'image/svg+xml',
+            type: 'image/jpeg',
             purpose: 'any',
           },
           {
-            src: '/pwa-512x512.svg',
+            src: '/rehoboth-logo.jpg',
             sizes: '512x512',
-            type: 'image/svg+xml',
+            type: 'image/jpeg',
             purpose: 'any maskable',
           },
         ],

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { MoreHorizontal, Pencil, Plus, Trash2, ChevronUp, ChevronDown } from 'lucide-react';
 import { AdminPageHeader } from '../../components/admin/AdminPageHeader';
 import { DataTable } from '../../components/admin/DataTable';
@@ -17,12 +17,7 @@ export const AdminCategoriesPage: React.FC = () => {
 
   const [form, setForm] = useState({ name: '', description: '' });
 
-  const dependentHymns = useMemo(() => {
-    if (!deleting) return 0;
-    return adminService.getAdminHymns().filter(
-      (h) => h.category.toLowerCase().includes(deleting.name.toLowerCase())
-    ).length;
-  }, [deleting]);
+  const dependentHymns = deleting ? deleting.hymnCount : 0;
 
   const openCreate = () => {
     setForm({ name: '', description: '' });

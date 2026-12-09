@@ -6,7 +6,6 @@ import { DataTable } from '../../components/admin/DataTable';
 import type { Column } from '../../components/admin/DataTable';
 import {
   Badge,
-  Button,
   ConfirmDialog,
   EmptyState,
   HymnListSkeleton,

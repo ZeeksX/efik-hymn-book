@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import type { EfikHymn } from '../../types/hymn';
 import { HymnNumber } from '../../components/HymnNumber';
 import { FavoriteButton } from '../../components/FavoriteButton';
-import { Badge } from '../../components/ui';
 import { toHymnStorageId } from './efikHymnStore';
 
 const ROW_HEIGHT = 64; // Matches Tailwind `h-16` (4rem)
@@ -102,16 +101,9 @@ export const VirtualHymnList: React.FC<VirtualHymnListProps> = ({ items }) => {
                   <HymnNumber number={hymn.number} size="md" className="shrink-0" />
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-serif text-sm sm:text-base font-semibold text-foreground group-hover:text-primary transition-colors truncate">
-                        {hymn.title}
-                      </span>
-                      {hymn.hasChorus && (
-                        <Badge tone="primary" className="shrink-0">
-                          Chorus
-                        </Badge>
-                      )}
-                    </div>
+                    <span className="block font-serif text-sm sm:text-base font-semibold text-foreground group-hover:text-primary transition-colors truncate">
+                      {hymn.title}
+                    </span>
                     {matchedSnippet && (
                       <p className="text-xs text-primary truncate mt-0.5">
                         {matchedSnippet}

@@ -5,7 +5,6 @@ import { AdminPageHeader } from '../../components/admin/AdminPageHeader';
 import { DataTable } from '../../components/admin/DataTable';
 import type { Column } from '../../components/admin/DataTable';
 import {
-  Badge,
   ConfirmDialog,
   EmptyState,
   HymnListSkeleton,
@@ -71,9 +70,8 @@ export const AdminHymnsPage: React.FC = () => {
       key: 'title',
       header: 'Title',
       render: (h) => (
-        <div className="min-w-0 flex items-center gap-2">
+        <div className="min-w-0">
           <p className="font-serif font-semibold text-foreground truncate">{h.title}</p>
-          {h.hasChorus && <Badge tone="primary">Chorus</Badge>}
         </div>
       ),
     },

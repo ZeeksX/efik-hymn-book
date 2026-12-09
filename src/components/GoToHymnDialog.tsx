@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Delete, CornerDownLeft } from 'lucide-react';
-import { Modal, Button, Badge } from './ui';
+import { Modal, Button } from './ui';
 import { useApp } from '../context/AppContext';
 import { useEfikHymns } from '../features/hymns/efikHymnStore';
 
@@ -104,11 +104,6 @@ const GoToHymnDialogInner: React.FC<{ onClose: () => void }> = ({ onClose }) => 
               <span className="text-sm font-semibold text-primary truncate">
                 {previewHymn.title}
               </span>
-              {previewHymn.hasChorus && (
-                <Badge tone="primary" className="shrink-0">
-                  Chorus
-                </Badge>
-              )}
             </button>
           ) : errorMessage ? (
             <p className="text-xs text-danger px-1" role="alert">

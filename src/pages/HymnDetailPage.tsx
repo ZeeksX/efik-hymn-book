@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Flag,
   Heart,
+  Pencil,
   Share2,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -20,10 +22,12 @@ import {
   buildHymnDisplayBlocks,
   isChantHymn,
 } from '../features/hymns/hymnLogic';
-import { EmptyState, HymnReaderSkeleton, useToast } from '../components/ui';
+import { Button, EmptyState, HymnReaderSkeleton, Input, Modal, Textarea, useToast } from '../components/ui';
 import { HymnNumber } from '../components/HymnNumber';
 import { useApp } from '../context/AppContext';
+import { useAuth } from '../context/AuthContext';
 import { useWakeLock } from '../hooks/useWakeLock';
+import { correctionService } from '../services/correctionService';
 import { formatHymnNumber } from '../utils/formatters';
 import type { LineSpacing } from '../types/hymn';
 
@@ -39,10 +43,16 @@ export const HymnDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { isFavorite, toggleFavorite, addRecentlyViewed, readerSettings } = useApp();
+  const { isAdmin } = useAuth();
   const { toast } = useToast();
   const { hymns, byNumber, loading, error } = useEfikHymns();
 
   const [controlsOpen, setControlsOpen] = useState(false);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const [correctionMessage, setCorrectionMessage] = useState('');
+  const [correctionSuggested, setCorrectionSuggested] = useState('');
+  const [correctionName, setCorrectionName] = useState('');
+  const [submittingCorrection, setSubmittingCorrection] = useState(false);
   const [selectedPart, setSelectedPart] = useState<{ hymnNumber: number; part: string } | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -207,6 +217,29 @@ export const HymnDetailPage: React.FC = () => {
     );
   };
 
+  const handleSubmitCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hymn || !correctionMessage.trim()) return;
+    setSubmittingCorrection(true);
+    try {
+      await correctionService.submit({
+        hymnNumber: hymn.number,
+        hymnTitle: hymn.title,
+        type: 'lyrics',
+        suggestedText: correctionSuggested,
+        message: correctionMessage,
+        submittedBy: correctionName || 'Worshipper',
+      });
+      toast('Correction submitted for admin review. Thank you!', 'success');
+      setCorrectionMessage('');
+      setCorrectionSuggested('');
+      setCorrectionName('');
+      setCorrectionOpen(false);
+    } finally {
+      setSubmittingCorrection(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="max-w-prose mx-auto py-4">
@@ -300,7 +333,18 @@ export const HymnDetailPage: React.FC = () => {
 
       {/* Hymn header: large number + title */}
       <header className="pb-6 border-b border-border">
-        <HymnNumber number={hymn.number} size="hero" />
+        <div className="flex items-start justify-between gap-3">
+          <HymnNumber number={hymn.number} size="hero" />
+          {isAdmin && (
+            <Link
+              to={`/admin/hymns/${hymn.number}`}
+              className="inline-flex items-center gap-1.5 min-h-11 px-3.5 rounded-xl bg-primary-soft text-primary border border-primary-soft-border text-xs font-semibold hover:bg-primary hover:text-primary-foreground transition-colors focus-ring shrink-0"
+            >
+              <Pencil size={14} aria-hidden />
+              Edit Hymn
+            </Link>
+          )}
+        </div>
         <h1 className="text-h1 text-foreground mt-3">{hymn.title}</h1>
       </header>
 
@@ -399,6 +443,18 @@ export const HymnDetailPage: React.FC = () => {
         )}
       </article>
 
+      {/* Suggest a correction (public — no sign-in required) */}
+      <div className="pb-6 flex justify-start">
+        <button
+          type="button"
+          onClick={() => setCorrectionOpen(true)}
+          className="inline-flex items-center gap-2 min-h-11 px-3 -ml-3 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-surface-secondary transition-colors focus-ring"
+        >
+          <Flag size={14} aria-hidden />
+          <span>Spot a typo? Suggest a correction</span>
+        </button>
+      </div>
+
       {/* Bottom Previous / Next bar */}
       <nav
         aria-label="Previous and next hymn"
@@ -466,6 +522,56 @@ export const HymnDetailPage: React.FC = () => {
         wakeLockSupported={wakeLockSupported}
         wakeLockActive={wakeLockActive}
       />
+
+      {/* Suggest a correction bottom sheet (no sign-in required) */}
+      <Modal
+        open={correctionOpen}
+        onClose={() => setCorrectionOpen(false)}
+        title={`Correction for Hymn ${hymn.number}`}
+        description="No account needed. An administrator will review your suggestion."
+        size="sm"
+      >
+        <form onSubmit={handleSubmitCorrection} className="space-y-4">
+          <Textarea
+            label="What needs to be fixed?"
+            required
+            rows={3}
+            placeholder="e.g. Verse 2, line 3 — spelling or missing word…"
+            value={correctionMessage}
+            onChange={(e) => setCorrectionMessage(e.target.value)}
+          />
+          <Textarea
+            label="Suggested wording (optional)"
+            rows={2}
+            placeholder="Paste or type the corrected line…"
+            value={correctionSuggested}
+            onChange={(e) => setCorrectionSuggested(e.target.value)}
+          />
+          <Input
+            label="Your name (optional)"
+            placeholder="Worshipper"
+            value={correctionName}
+            onChange={(e) => setCorrectionName(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              variant="ghost"
+              onClick={() => setCorrectionOpen(false)}
+              className="min-h-11"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              loading={submittingCorrection}
+              disabled={!correctionMessage.trim()}
+              className="min-h-11"
+            >
+              Submit Correction
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

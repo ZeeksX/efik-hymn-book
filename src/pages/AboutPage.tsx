@@ -9,16 +9,16 @@ export const AboutPage: React.FC = () => {
   const [hymnNumber, setHymnNumber] = useState('');
   const [formError, setFormError] = useState('');
 
-  const handleReportSubmit = (e: React.FormEvent) => {
+  const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!correctionText.trim()) {
       setFormError('Please describe the correction before submitting.');
       return;
     }
-    correctionService.submit(
-      hymnNumber ? parseInt(hymnNumber, 10) : undefined,
-      correctionText
-    );
+    await correctionService.submit({
+      hymnNumber: hymnNumber ? parseInt(hymnNumber, 10) : undefined,
+      message: correctionText,
+    });
     setReportSubmitted(true);
     setCorrectionText('');
     setHymnNumber('');

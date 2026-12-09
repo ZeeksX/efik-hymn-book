@@ -1,366 +1,326 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, Eye, UploadCloud, Check, AlertCircle, Loader2 } from 'lucide-react';
-import { Input, Textarea, Select, Button, Badge, useToast } from '../../components/ui';
-import { hymnService } from '../../services/hymnService';
-import { adminService } from '../../services/adminService';
-import type { ContentStatus } from '../../services/adminService';
-import type { Hymn, HymnVerse } from '../../types/hymn';
-
-type SaveState = 'saved' | 'unsaved' | 'saving' | 'error';
-
-const CATEGORY_OPTIONS = adminService.getAdminCategories().map((c) => ({
-  value: c.name,
-  label: c.name,
-}));
-
-const blankVerse = (number: number): HymnVerse => ({ number, lines: [''] });
+import { ArrowLeft, Plus, Trash2, ChevronUp, ChevronDown, Eye, Save } from 'lucide-react';
+import { Input, Textarea, Button, HymnReaderSkeleton, useToast } from '../../components/ui';
+import {
+  parseHymnNumber,
+  saveAdminHymn,
+  useEfikHymns,
+} from '../../features/hymns/efikHymnStore';
+import type { EfikHymn, EfikHymnBlock, EfikVerseBlock } from '../../types/hymn';
 
 export const HymnEditorPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const { toast } = useToast();
+  const { byNumber, hymns, loading } = useEfikHymns();
   const isNew = !id;
 
   const existing = useMemo(() => {
-    if (!id) return undefined;
-    return adminService.getHymnDraft(id) ?? hymnService.getHymnById(id) ?? hymnService.getHymnByNumber(parseInt(id, 10));
-  }, [id]);
+    if (isNew || !byNumber) return undefined;
+    const num = parseHymnNumber(id);
+    return num !== null ? byNumber.get(num) : undefined;
+  }, [id, isNew, byNumber]);
 
-  const [form, setForm] = useState<Hymn>(() => ({
-    id: existing?.id ?? `new-${Date.now()}`,
-    number: existing?.number ?? 0,
-    title: existing?.title ?? '',
-    alternateTitle: existing?.alternateTitle ?? '',
-    category: existing?.category ?? 'Praise',
-    verses: existing?.verses?.length ? existing.verses : [blankVerse(1)],
-    chorus: existing?.chorus,
-    tags: existing?.tags,
-    author: existing?.author,
-  }));
-  const [status, setStatus] = useState<ContentStatus>(() =>
-    isNew ? 'draft' : adminService.getAdminHymns().find((h) => h.id === id)?.status ?? 'draft'
+  if (loading) {
+    return (
+      <div className="max-w-3xl mx-auto py-6">
+        <HymnReaderSkeleton />
+      </div>
+    );
+  }
+
+  const nextNumber = hymns.length > 0 ? hymns[hymns.length - 1].number + 1 : 1;
+
+  return (
+    <HymnEditorForm
+      key={existing ? `edit-${existing.number}` : 'new'}
+      existing={existing}
+      defaultNumber={nextNumber}
+      isNew={isNew}
+    />
   );
-  const [saveState, setSaveState] = useState<SaveState>('saved');
-  const saveTimer = useRef<number | null>(null);
+};
 
-  /* ----- Save timer cleanup ----- */
-  useEffect(() => {
-    return () => {
-      if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    };
-  }, []);
+interface HymnEditorFormProps {
+  existing?: EfikHymn;
+  defaultNumber: number;
+  isNew: boolean;
+}
 
-  const persist = (nextStatus: ContentStatus) => {
-    setSaveState('saving');
-    // Simulated async save — swap for hymnService API call when a backend exists.
-    saveTimer.current = window.setTimeout(() => {
-      try {
-        adminService.saveHymnDraft(form, nextStatus);
-        setStatus(nextStatus);
-        setSaveState('saved');
-      } catch {
-        setSaveState('error');
-      }
-    }, 450);
+const HymnEditorForm: React.FC<HymnEditorFormProps> = ({
+  existing,
+  defaultNumber,
+  isNew,
+}) => {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+
+  const initialVerses: EfikVerseBlock[] = existing
+    ? existing.verses.filter((b): b is EfikVerseBlock => b.type === 'verse')
+    : [{ type: 'verse', number: 1, lines: [''] }];
+
+  const initialChorus = existing?.verses.find((b) => b.type === 'chorus');
+
+  const [number, setNumber] = useState<number>(existing?.number ?? defaultNumber);
+  const [title, setTitle] = useState<string>(existing?.title ?? '');
+  const [verses, setVerses] = useState<EfikVerseBlock[]>(
+    initialVerses.length > 0 ? initialVerses : [{ type: 'verse', number: 1, lines: [''] }]
+  );
+  const [hasChorus, setHasChorus] = useState<boolean>(Boolean(initialChorus));
+  const [chorusText, setChorusText] = useState<string>(
+    initialChorus ? initialChorus.lines.join('\n') : ''
+  );
+  const [saving, setSaving] = useState(false);
+
+  const updateVerseLines = (idx: number, text: string) => {
+    setVerses((prev) =>
+      prev.map((v, i) => (i === idx ? { ...v, lines: text.split('\n') } : v))
+    );
   };
 
-  /* ----- Verse operations ----- */
-  const updateVerse = (index: number, linesText: string) => {
-    setForm((prev) => {
-      const verses = [...prev.verses];
-      verses[index] = { ...verses[index], lines: linesText.split('\n') };
-      return { ...prev, verses };
-    });
-    setSaveState('unsaved');
+  const updateVersePart = (idx: number, part: string) => {
+    setVerses((prev) =>
+      prev.map((v, i) => (i === idx ? { ...v, part: part.trim() || undefined } : v))
+    );
   };
 
   const addVerse = () => {
-    setForm((prev) => ({ ...prev, verses: [...prev.verses, blankVerse(prev.verses.length + 1)] }));
-    setSaveState('unsaved');
-  };
-
-  const removeVerse = (index: number) => {
-    setForm((prev) => ({
+    setVerses((prev) => [
       ...prev,
-      verses: prev.verses
-        .filter((_, i) => i !== index)
-        .map((v, i) => ({ ...v, number: i + 1 })),
-    }));
-    setSaveState('unsaved');
+      { type: 'verse', number: prev.length + 1, lines: [''] },
+    ]);
   };
 
-  const moveVerse = (index: number, dir: -1 | 1) => {
-    setForm((prev) => {
-      const verses = [...prev.verses];
-      const target = index + dir;
-      if (target < 0 || target >= verses.length) return prev;
-      [verses[index], verses[target]] = [verses[target], verses[index]];
-      return { ...prev, verses: verses.map((v, i) => ({ ...v, number: i + 1 })) };
+  const removeVerse = (idx: number) => {
+    setVerses((prev) =>
+      prev
+        .filter((_, i) => i !== idx)
+        .map((v, i) => ({ ...v, number: i + 1 }))
+    );
+  };
+
+  const moveVerse = (idx: number, dir: -1 | 1) => {
+    setVerses((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const copy = [...prev];
+      [copy[idx], copy[target]] = [copy[target], copy[idx]];
+      return copy.map((v, i) => ({ ...v, number: i + 1 }));
     });
-    setSaveState('unsaved');
   };
 
-  const handlePreview = () => {
-    if (existing) {
-      navigate(`/hymns/${existing.id}`);
-    } else {
-      toast('Save the hymn first to preview it', 'info');
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!number || number <= 0) {
+      toast('Enter a valid hymn number.', 'error');
+      return;
+    }
+    if (!title.trim()) {
+      toast('Enter the hymn title.', 'error');
+      return;
+    }
+
+    const cleanedVerses: EfikVerseBlock[] = verses.map((v, idx) => ({
+      type: 'verse',
+      number: idx + 1,
+      lines: v.lines.map((l) => l.trimEnd()).filter((l) => l.length > 0),
+      ...(v.part ? { part: v.part } : {}),
+    }));
+
+    const chorusLines = chorusText
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter((l) => l.length > 0);
+
+    const blocks: EfikHymnBlock[] = [];
+    cleanedVerses.forEach((v, idx) => {
+      blocks.push(v);
+      if (hasChorus && chorusLines.length > 0 && idx === 0) {
+        blocks.push({ type: 'chorus', lines: chorusLines });
+      }
+    });
+
+    const uniqueParts = Array.from(
+      new Set(cleanedVerses.map((v) => v.part).filter((p): p is string => Boolean(p)))
+    );
+
+    const updatedHymn: EfikHymn = {
+      number,
+      title: title.trim(),
+      hasChorus: hasChorus && chorusLines.length > 0,
+      parts: uniqueParts.length > 0 ? uniqueParts : null,
+      verses: blocks,
+    };
+
+    setSaving(true);
+    try {
+      const { syncedToBackend } = await saveAdminHymn(updatedHymn, isNew);
+      toast(
+        syncedToBackend
+          ? `Hymn ${updatedHymn.number} saved to server`
+          : `Hymn ${updatedHymn.number} saved locally (offline)`,
+        'success'
+      );
+      navigate(`/admin/hymns/${updatedHymn.number}`, { replace: true });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const saveStateView = {
-    saved: (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-success">
-        <Check size={14} /> Saved
-      </span>
-    ),
-    unsaved: <span className="inline-flex items-center gap-1.5 text-xs font-medium text-warning">Unsaved changes</span>,
-    saving: (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-        <Loader2 size={13} className="animate-spin" /> Saving…
-      </span>
-    ),
-    error: (
-      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-danger">
-        <AlertCircle size={14} /> Error saving
-      </span>
-    ),
-  }[saveState];
-
-  const inputCls =
-    'w-full h-10 rounded-[10px] border border-border bg-input-bg px-3.5 text-sm text-foreground placeholder:text-subtle-foreground focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 transition-colors';
-
   return (
-    <>
-      {/* Editor header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-6">
-        <div className="min-w-0">
+    <form onSubmit={handleSave} className="max-w-3xl mx-auto space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
           <Link
             to="/admin/hymns"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors focus-ring rounded-md mb-1"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground focus-ring rounded-md"
           >
-            <ArrowLeft size={15} />
-            Back to Hymns
+            <ArrowLeft size={16} aria-hidden />
+            Hymns
           </Link>
-          <h1 className="text-h1 text-foreground truncate">
-            {isNew ? 'Add Hymn' : `Hymn ${existing?.number ?? (form.number || '—')}`}
+          <span className="text-border-strong">/</span>
+          <h1 className="text-h2 text-foreground">
+            {isNew ? 'Add New Hymn' : `Edit Hymn ${existing?.number ?? number}`}
           </h1>
-          <div className="mt-1.5 flex items-center gap-3">
-            {saveStateView}
-            <Badge tone={status === 'published' ? 'success' : status === 'archived' ? 'neutral' : 'primary'}>
-              {status}
-            </Badge>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {!isNew && (
+            <Link
+              to={`/hymns/${number}`}
+              className="inline-flex items-center gap-1.5 min-h-10 px-3.5 rounded-xl border border-border bg-surface text-sm font-medium text-foreground hover:bg-surface-secondary focus-ring"
+            >
+              <Eye size={15} aria-hidden />
+              View
+            </Link>
+          )}
+          <Button type="submit" loading={saving} className="min-h-10">
+            <Save size={15} aria-hidden />
+            Save Changes
+          </Button>
+        </div>
+      </div>
+
+      {/* Metadata */}
+      <section className="p-5 rounded-xl border border-border bg-surface space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <Input
+            label="Hymn number"
+            type="number"
+            min={1}
+            value={String(number)}
+            disabled={!isNew}
+            onChange={(e) => setNumber(parseInt(e.target.value, 10) || 0)}
+          />
+          <div className="sm:col-span-3">
+            <Input
+              label="Title (first line)"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Se obong etie k’ubong"
+            />
           </div>
         </div>
+      </section>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          <Button variant="ghost" onClick={handlePreview}>
-            <Eye size={15} />
-            Preview
-          </Button>
-          <Button variant="secondary" onClick={() => persist(status)} loading={saveState === 'saving'}>
-            Save Draft
-          </Button>
+      {/* Chorus */}
+      <section className="p-5 rounded-xl border border-border bg-surface space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-h3 font-serif text-foreground">Chorus</h2>
+            <p className="text-xs text-muted-foreground">
+              Toggle on if this hymn has a chorus.
+            </p>
+          </div>
           <Button
-            onClick={() => {
-              persist('published');
-              toast('Hymn published', 'success');
-            }}
-            loading={saveState === 'saving'}
-            disabled={form.title.trim() === '' || form.number <= 0}
+            type="button"
+            variant={hasChorus ? 'secondary' : 'primary'}
+            size="sm"
+            onClick={() => setHasChorus((prev) => !prev)}
           >
-            <UploadCloud size={15} />
-            Publish
+            {hasChorus ? 'Remove Chorus' : 'Add Chorus'}
           </Button>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-        {/* Main editor column */}
-        <div className="xl:col-span-2 space-y-5">
-          {/* Numbering + titles */}
-          <section className="p-5 rounded-[14px] border border-border bg-surface space-y-4">
-            <h2 className="text-h3 font-serif text-foreground">Hymn Details</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <Input
-                label="Hymn number"
-                inputMode="numeric"
-                value={form.number || ''}
-                onChange={(e) => {
-                  setForm((p) => ({ ...p, number: parseInt(e.target.value.replace(/[^0-9]/g, ''), 10) || 0 }));
-                  setSaveState('unsaved');
-                }}
-              />
-              <div className="sm:col-span-2">
-                <Input
-                  label="Efik title"
-                  value={form.title}
-                  onChange={(e) => {
-                    setForm((p) => ({ ...p, title: e.target.value }));
-                    setSaveState('unsaved');
-                  }}
-                  placeholder="e.g. Abasi Mmi"
-                />
-              </div>
-            </div>
-            <Input
-              label="Alternate (English) title"
-              value={form.alternateTitle ?? ''}
-              onChange={(e) => {
-                setForm((p) => ({ ...p, alternateTitle: e.target.value }));
-                setSaveState('unsaved');
-              }}
-              placeholder="e.g. My God and King"
-            />
-          </section>
+        {hasChorus && (
+          <Textarea
+            label="Chorus lines (one line per row)"
+            rows={4}
+            value={chorusText}
+            onChange={(e) => setChorusText(e.target.value)}
+            placeholder="Enter chorus lines..."
+          />
+        )}
+      </section>
 
-          {/* Verses */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-h3 font-serif text-foreground">Verses</h2>
-              <Button variant="secondary" size="sm" onClick={addVerse}>
-                <Plus size={14} />
-                Add Verse
-              </Button>
-            </div>
-
-            {form.verses.map((verse, index) => (
-              <div key={index} className="p-4 sm:p-5 rounded-[14px] border border-border bg-surface space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wider text-subtle-foreground">
-                    Verse {index + 1}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => moveVerse(index, -1)}
-                      disabled={index === 0}
-                      aria-label="Move verse up"
-                      className="p-1.5 rounded-md text-subtle-foreground hover:text-foreground hover:bg-surface-secondary disabled:opacity-30 disabled:pointer-events-none focus-ring"
-                    >
-                      <ChevronUp size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveVerse(index, 1)}
-                      disabled={index === form.verses.length - 1}
-                      aria-label="Move verse down"
-                      className="p-1.5 rounded-md text-subtle-foreground hover:text-foreground hover:bg-surface-secondary disabled:opacity-30 disabled:pointer-events-none focus-ring"
-                    >
-                      <ChevronDown size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeVerse(index)}
-                      disabled={form.verses.length === 1}
-                      aria-label="Delete verse"
-                      className="p-1.5 rounded-md text-subtle-foreground hover:text-danger hover:bg-danger-soft disabled:opacity-30 disabled:pointer-events-none focus-ring"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </div>
-                <Textarea
-                  aria-label={`Verse ${index + 1} lyrics`}
-                  value={verse.lines.join('\n')}
-                  onChange={(e) => updateVerse(index, e.target.value)}
-                  rows={5}
-                  placeholder={'One lyric line per line…'}
-                />
-              </div>
-            ))}
-
-            {/* Chorus — clearly separated */}
-            <div className="p-4 sm:p-5 rounded-[14px] border border-accent/40 bg-surface space-y-3">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-accent">Chorus · Nsinsi</span>
-              </div>
-              <Textarea
-                aria-label="Chorus lyrics"
-                value={(form.chorus ?? []).join('\n')}
-                onChange={(e) => {
-                  const lines = e.target.value.split('\n').filter((l, i, arr) => !(l === '' && i === arr.length - 1));
-                  setForm((p) => ({ ...p, chorus: lines.length ? lines : undefined }));
-                  setSaveState('unsaved');
-                }}
-                rows={4}
-                placeholder={'One chorus line per line…'}
-              />
-            </div>
-          </section>
+      {/* Verses */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-h3 font-serif text-foreground">
+            Verses ({verses.length})
+          </h2>
+          <Button type="button" variant="secondary" size="sm" onClick={addVerse}>
+            <Plus size={14} aria-hidden />
+            Add Verse
+          </Button>
         </div>
 
-        {/* Metadata sidebar */}
-        <aside className="space-y-5 xl:sticky xl:top-24">
-          <section className="p-5 rounded-[14px] border border-border bg-surface space-y-4">
-            <h2 className="text-h3 font-serif text-foreground">Metadata</h2>
-            <Select
-              label="Category"
-              value={form.category}
-              onChange={(e) => {
-                setForm((p) => ({ ...p, category: e.target.value }));
-                setSaveState('unsaved');
-              }}
-              options={CATEGORY_OPTIONS}
-            />
-            <Input
-              label="Author"
-              value={form.author ?? ''}
-              onChange={(e) => {
-                setForm((p) => ({ ...p, author: e.target.value }));
-                setSaveState('unsaved');
-              }}
-              placeholder="e.g. Rev. J. B. Ansa"
-            />
-            <div>
-              <label htmlFor="tags-input" className="block text-xs font-semibold text-muted-foreground mb-1.5">
-                Tags (comma separated)
-              </label>
-              <input
-                id="tags-input"
-                value={(form.tags ?? []).join(', ')}
-                onChange={(e) => {
-                  setForm((p) => ({
-                    ...p,
-                    tags: e.target.value.split(',').map((t) => t.trim()).filter(Boolean),
-                  }));
-                  setSaveState('unsaved');
-                }}
-                className={inputCls}
-                placeholder="praise, worship"
-              />
+        {verses.map((verse, idx) => (
+          <div
+            key={idx}
+            className="p-5 rounded-xl border border-border bg-surface space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-sm font-bold text-accent">
+                Verse {idx + 1}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => moveVerse(idx, -1)}
+                  disabled={idx === 0}
+                  aria-label={`Move verse ${idx + 1} up`}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-secondary disabled:opacity-30 focus-ring"
+                >
+                  <ChevronUp size={15} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moveVerse(idx, 1)}
+                  disabled={idx === verses.length - 1}
+                  aria-label={`Move verse ${idx + 1} down`}
+                  className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-surface-secondary disabled:opacity-30 focus-ring"
+                >
+                  <ChevronDown size={15} />
+                </button>
+                {verses.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => removeVerse(idx)}
+                    aria-label={`Delete verse ${idx + 1}`}
+                    className="p-1.5 rounded-lg text-muted-foreground hover:text-danger hover:bg-danger-soft focus-ring"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
             </div>
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground mb-1.5">Publication status</p>
-              <Badge tone={status === 'published' ? 'success' : status === 'archived' ? 'neutral' : 'primary'} dot>
-                {status}
-              </Badge>
-            </div>
-          </section>
 
-          {/* Danger zone */}
-          {!isNew && (
-            <section className="p-5 rounded-[14px] border border-danger/25 bg-surface space-y-3">
-              <h2 className="text-h3 font-serif text-foreground">Danger Zone</h2>
-              <p className="text-xs text-muted-foreground">
-                Archived hymns are hidden from the public app but remain in the collection.
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  adminService.setStatus(form.id, 'archived');
-                  toast('Hymn archived', 'info');
-                  navigate('/admin/hymns');
-                }}
-              >
-                Archive Hymn
-              </Button>
-            </section>
-          )}
-        </aside>
-      </div>
-    </>
+            <Textarea
+              label="Lines (one per row)"
+              rows={4}
+              value={verse.lines.join('\n')}
+              onChange={(e) => updateVerseLines(idx, e.target.value)}
+            />
+
+            <Input
+              label="Part heading (optional, e.g. Akpa or Udiana)"
+              value={verse.part ?? ''}
+              onChange={(e) => updateVersePart(idx, e.target.value)}
+              placeholder="Leave blank unless multi-part hymn"
+            />
+          </div>
+        ))}
+      </section>
+    </form>
   );
 };

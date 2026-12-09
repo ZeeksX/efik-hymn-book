@@ -11,7 +11,6 @@ import type { AdminUser, UserRole } from '../../services/adminService';
 const ROLE_OPTIONS = [
   { value: 'all', label: 'All roles' },
   { value: 'user', label: 'User' },
-  { value: 'editor', label: 'Editor' },
   { value: 'admin', label: 'Admin' },
 ];
 
@@ -111,9 +110,6 @@ export const AdminUsersPage: React.FC = () => {
                 View profile
               </DropdownItem>
               <DropdownSeparator />
-              <DropdownItem icon={<ShieldQuestion />} onClick={() => { close(); changeRole(u, 'editor'); }}>
-                Make Editor
-              </DropdownItem>
               <DropdownItem icon={<ShieldQuestion />} onClick={() => { close(); changeRole(u, 'admin'); }}>
                 Make Admin
               </DropdownItem>

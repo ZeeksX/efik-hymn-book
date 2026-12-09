@@ -40,6 +40,9 @@ export const AppLayout: React.FC = () => {
             <Link to="/settings" className="hover:text-foreground transition-colors focus-ring rounded-sm">
               Settings
             </Link>
+            <Link to="/admin" className="hover:text-foreground transition-colors focus-ring rounded-sm">
+              Admin
+            </Link>
           </div>
         </div>
       </footer>

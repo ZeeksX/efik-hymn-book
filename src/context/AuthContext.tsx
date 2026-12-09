@@ -1,46 +1,66 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { apiRequest, getAuthToken, setAuthToken } from '../services/apiClient';
 
-export interface User {
+export type AppRole = 'user' | 'admin';
+
+export interface AdminAccount {
   id: string;
   name: string;
   email: string;
-  role: 'user' | 'admin';
+  role: 'admin';
   initials: string;
 }
 
-const DEFAULT_USER: User = {
-  id: 'u-1',
-  name: 'John Doe',
-  email: 'john.doe@example.com',
-  role: 'user',
-  initials: 'JD',
-};
+const AUTH_STORAGE_KEY = 'efik_hymns_admin_account';
+const LEGACY_AUTH_KEY = 'efik_hymns_auth_user';
 
-const AUTH_STORAGE_KEY = 'efik_hymns_auth_user';
+interface LoginResponse {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    role: AppRole;
+  };
+  accessToken: string;
+  refreshToken?: string;
+}
 
 interface AuthContextType {
-  user: User | null;
+  user: AdminAccount | null;
+  role: AppRole;
   isAuthenticated: boolean;
   isAdmin: boolean;
-  login: (email: string, name?: string, role?: 'user' | 'admin') => void;
+  loginAdmin: (email: string, password: string) => Promise<void>;
   logout: () => void;
-  setAdminRole: (isAdmin: boolean) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function computeInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return name.slice(0, 2).toUpperCase() || 'AD';
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(() => {
+  const [user, setUser] = useState<AdminAccount | null>(() => {
     try {
+      // Remove any legacy fake "John Doe" session
+      localStorage.removeItem(LEGACY_AUTH_KEY);
+      const token = getAuthToken();
       const saved = localStorage.getItem(AUTH_STORAGE_KEY);
-      if (saved) {
-        return JSON.parse(saved);
+      if (token && saved) {
+        const parsed = JSON.parse(saved) as AdminAccount;
+        if (parsed?.role === 'admin') {
+          return parsed;
+        }
       }
     } catch {
-      // Fallback
+      // ignore storage errors
     }
-    // Default to signed-in John Doe as shown in mockups
-    return DEFAULT_USER;
+    return null;
   });
 
   useEffect(() => {
@@ -51,59 +71,48 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         localStorage.removeItem(AUTH_STORAGE_KEY);
       }
     } catch {
-      // storage quota or private mode
+      // ignore storage errors
     }
   }, [user]);
 
-  const login = useCallback((email: string, name?: string, role: 'user' | 'admin' = 'user') => {
-    const resolvedName = name || (email.includes('@') ? email.split('@')[0] : 'Worshipper');
-    const parts = resolvedName.trim().split(' ');
-    const initials = parts.length > 1
-      ? (parts[0][0] + parts[1][0]).toUpperCase()
-      : resolvedName.substring(0, 2).toUpperCase();
+  const loginAdmin = useCallback(async (email: string, password: string) => {
+    const data = await apiRequest<LoginResponse>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim(), password }),
+    });
 
-    const newUser: User = {
-      id: `u-${Date.now()}`,
-      name: resolvedName,
-      email,
-      role,
-      initials,
-    };
-    setUser(newUser);
+    if (data.user.role !== 'admin') {
+      setAuthToken(null);
+      throw new Error('Only administrators can sign in here.');
+    }
+
+    setAuthToken(data.accessToken);
+    setUser({
+      id: data.user.id,
+      name: data.user.name,
+      email: data.user.email,
+      role: 'admin',
+      initials: computeInitials(data.user.name),
+    });
   }, []);
 
   const logout = useCallback(() => {
+    apiRequest('/api/v1/auth/logout', { method: 'POST' }).catch(() => {});
+    setAuthToken(null);
     setUser(null);
   }, []);
 
-  const setAdminRole = useCallback((isAdmin: boolean) => {
-    setUser((prev) => {
-      if (!prev) {
-        return {
-          id: 'admin-1',
-          name: 'Admin Worshipper',
-          email: 'admin@efikhymns.org',
-          role: 'admin',
-          initials: 'AD',
-        };
-      }
-      return {
-        ...prev,
-        role: isAdmin ? 'admin' : 'user',
-        initials: isAdmin ? 'AD' : prev.initials,
-      };
-    });
-  }, []);
+  const isAdmin = user?.role === 'admin';
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        role: isAdmin ? 'admin' : 'user',
         isAuthenticated: Boolean(user),
-        isAdmin: user?.role === 'admin',
-        login,
+        isAdmin,
+        loginAdmin,
         logout,
-        setAdminRole,
       }}
     >
       {children}

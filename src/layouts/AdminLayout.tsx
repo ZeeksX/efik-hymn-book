@@ -1,42 +1,43 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, Link, Navigate, useLocation } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink, Outlet, Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   BookOpen,
-  Grid3X3,
   FileEdit,
-  Users,
-  Volume2,
   Settings,
   ShieldCheck,
-  ShieldAlert,
   ArrowLeft,
+  LogOut,
   Menu,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { adminService } from '../services/adminService';
+import { correctionService } from '../services/correctionService';
 
 const NAV_ITEMS = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/hymns', label: 'Hymns', icon: BookOpen },
-  { to: '/admin/categories', label: 'Categories', icon: Grid3X3 },
   { to: '/admin/corrections', label: 'Corrections', icon: FileEdit, badge: true },
-  { to: '/admin/users', label: 'Users', icon: Users },
-  { to: '/admin/audio', label: 'Audio', icon: Volume2 },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
-function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
-  const pending = adminService
-    .getCorrections()
-    .filter((c) => c.status === 'pending').length;
-
+function SidebarContent({
+  pending,
+  onNavigate,
+  onSignOut,
+}: {
+  pending: number;
+  onNavigate?: () => void;
+  onSignOut: () => void;
+}) {
   return (
     <>
-      {/* Brand */}
       <div className="px-5 h-16 flex items-center justify-between border-b border-border shrink-0">
-        <Link to="/" className="flex items-center gap-2.5 focus-ring rounded-lg" aria-label="Rehoboth Assembly Hymn Book Home">
+        <Link
+          to="/"
+          className="flex items-center gap-2.5 focus-ring rounded-lg"
+          aria-label="Rehoboth Assembly Hymn Book Home"
+        >
           <img
             src="/rehoboth-logo.jpg"
             alt="Rehoboth Assembly logo"
@@ -54,7 +55,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
       </div>
 
-      {/* Nav */}
       <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto" aria-label="Admin navigation">
         {NAV_ITEMS.map(({ to, label, icon: Icon, end, badge }) => (
           <NavLink
@@ -63,14 +63,14 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             end={end}
             onClick={onNavigate}
             className={({ isActive }) =>
-              `flex items-center gap-3 px-3 py-2.5 rounded-[10px] text-sm transition-colors focus-ring ${
+              `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors focus-ring ${
                 isActive
                   ? 'bg-primary text-primary-foreground font-semibold'
                   : 'text-muted-foreground hover:text-foreground hover:bg-surface-secondary'
               }`
             }
           >
-            <Icon size={17} strokeWidth={1.75} />
+            <Icon size={17} strokeWidth={1.75} aria-hidden />
             <span className="flex-1">{label}</span>
             {badge && pending > 0 && (
               <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-warning-soft text-warning tabular-nums">
@@ -81,71 +81,65 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         ))}
       </nav>
 
-      {/* Bottom: profile + exit */}
       <div className="px-3 py-4 border-t border-border space-y-1">
         <Link
-          to="/"
-          className="flex items-center gap-3 px-3 py-2.5 rounded-[10px] text-sm text-muted-foreground hover:text-foreground hover:bg-surface-secondary transition-colors focus-ring"
+          to="/hymns"
+          className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-muted-foreground hover:text-foreground hover:bg-surface-secondary transition-colors focus-ring"
         >
-          <ArrowLeft size={16} />
-          <span>Back to Public App</span>
+          <ArrowLeft size={16} aria-hidden />
+          <span>Back to Hymn Book</span>
         </Link>
+        <button
+          type="button"
+          onClick={onSignOut}
+          className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-danger hover:bg-danger-soft transition-colors focus-ring"
+        >
+          <LogOut size={16} aria-hidden />
+          <span>Sign Out</span>
+        </button>
       </div>
     </>
   );
 }
 
-/** Shown when a signed-in non-admin tries to open admin routes */
-function AccessDenied() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-6">
-      <div className="max-w-md w-full text-center p-10 rounded-[16px] border border-border bg-surface">
-        <span className="inline-flex w-14 h-14 rounded-[14px] items-center justify-center bg-danger-soft text-danger mb-4">
-          <ShieldAlert size={28} strokeWidth={1.5} />
-        </span>
-        <h1 className="font-serif text-2xl font-bold text-foreground">403 — Access Denied</h1>
-        <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
-          You do not have permission to view the administration area. Ask an administrator for
-          editor or admin access.
-        </p>
-        <Link
-          to="/"
-          className="mt-6 inline-flex items-center gap-2 h-10 px-4 rounded-[10px] bg-primary text-primary-foreground hover:bg-primary-hover text-sm font-medium transition-colors focus-ring"
-        >
-          <ArrowLeft size={15} />
-          Return Home
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 export const AdminLayout: React.FC = () => {
-  const { isAuthenticated, isAdmin, user } = useAuth();
+  const { isAdmin, user, logout } = useAuth();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const location = useLocation();
+  const navigate = useNavigate();
 
-  // Resolve authorization BEFORE rendering any protected UI.
-  // The admin surface is never flashed to unauthorised users.
-  if (!isAuthenticated || !isAdmin) {
-    if (!isAuthenticated) {
-      return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-    }
-    return <AccessDenied />;
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    correctionService
+      .listAll()
+      .then((list) => {
+        if (!cancelled) {
+          setPendingCount(list.filter((c) => c.status === 'pending').length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, location.pathname]);
+
+  if (!isAdmin) {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
-  const pendingCount = adminService
-    .getCorrections()
-    .filter((c) => c.status === 'pending').length;
+  const handleSignOut = () => {
+    logout();
+    navigate('/hymns', { replace: true });
+  };
 
   return (
     <div className="min-h-screen bg-background flex">
-      {/* Desktop sidebar */}
       <aside className="hidden lg:flex flex-col w-60 shrink-0 border-r border-border bg-surface sticky top-0 h-screen">
-        <SidebarContent />
+        <SidebarContent pending={pendingCount} onSignOut={handleSignOut} />
       </aside>
 
-      {/* Mobile drawer */}
       {mobileNavOpen && (
         <div className="lg:hidden fixed inset-0 z-[70] flex">
           <div
@@ -154,7 +148,11 @@ export const AdminLayout: React.FC = () => {
             role="presentation"
           />
           <aside className="relative w-64 bg-surface border-r border-border flex flex-col animate-sheet-up">
-            <SidebarContent onNavigate={() => setMobileNavOpen(false)} />
+            <SidebarContent
+              pending={pendingCount}
+              onNavigate={() => setMobileNavOpen(false)}
+              onSignOut={handleSignOut}
+            />
             <button
               type="button"
               onClick={() => setMobileNavOpen(false)}
@@ -167,9 +165,7 @@ export const AdminLayout: React.FC = () => {
         </div>
       )}
 
-      {/* Workspace */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top bar */}
         <header className="sticky top-0 z-30 h-16 bg-surface/95 backdrop-blur border-b border-border flex items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
@@ -181,8 +177,8 @@ export const AdminLayout: React.FC = () => {
               <Menu size={19} />
             </button>
             <span className="hidden sm:flex items-center gap-2 text-xs font-semibold text-subtle-foreground uppercase tracking-wider">
-              <ShieldCheck size={14} className="text-primary" />
-              Administration
+              <ShieldCheck size={14} className="text-primary" aria-hidden />
+              Admin Portal
             </span>
           </div>
 
@@ -192,7 +188,7 @@ export const AdminLayout: React.FC = () => {
                 to="/admin/corrections"
                 className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold bg-warning-soft text-warning hover:opacity-80 transition-opacity focus-ring"
               >
-                <FileEdit size={13} />
+                <FileEdit size={13} aria-hidden />
                 {pendingCount} pending correction{pendingCount === 1 ? '' : 's'}
               </Link>
             )}
@@ -207,8 +203,7 @@ export const AdminLayout: React.FC = () => {
           </div>
         </header>
 
-        {/* Page content */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 sm:py-8 max-w-6xl w-full mx-auto">
           <Outlet />
         </main>
       </div>

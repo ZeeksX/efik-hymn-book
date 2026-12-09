@@ -1,27 +1,54 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, Clock, LayoutGrid } from 'lucide-react';
+import { ArrowRight, Clock, BookOpen } from 'lucide-react';
 import { SearchBar } from '../components/SearchBar';
-import { HymnList } from '../components/HymnList';
-import { hymnService } from '../services/hymnService';
+import { HymnListSkeleton } from '../components/ui';
 import { useApp } from '../context/AppContext';
-import { CATEGORIES } from '../data/categories';
+import { parseHymnNumber, useEfikHymns } from '../features/hymns/efikHymnStore';
+import { VirtualHymnList } from '../features/hymns/VirtualHymnList';
+
+const FEATURED_NUMBERS = [1, 8, 16, 42, 96, 125];
 
 export const HomePage: React.FC = () => {
   const [query, setQuery] = useState('');
   const navigate = useNavigate();
   const { openGoToHymn, recentlyViewed } = useApp();
+  const { hymns, byNumber, loading } = useEfikHymns();
 
-  const recentHymns = useMemo(
-    () => hymnService.getHymnsByIds(recentlyViewed).slice(0, 4),
-    [recentlyViewed]
-  );
-  const featuredHymns = useMemo(() => hymnService.getFeaturedHymns().slice(0, 4), []);
+  const recentItems = useMemo(() => {
+    if (!byNumber) return [];
+    const seen = new Set<number>();
+    const list = [];
+    for (const id of recentlyViewed) {
+      const n = parseHymnNumber(id);
+      if (n !== null && !seen.has(n)) {
+        seen.add(n);
+        const h = byNumber.get(n);
+        if (h) list.push({ hymn: h });
+      }
+      if (list.length >= 4) break;
+    }
+    return list;
+  }, [recentlyViewed, byNumber]);
+
+  const featuredItems = useMemo(() => {
+    if (!byNumber) return [];
+    return FEATURED_NUMBERS.map((n) => byNumber.get(n))
+      .filter((h): h is NonNullable<typeof h> => Boolean(h))
+      .map((hymn) => ({ hymn }));
+  }, [byNumber]);
 
   const handleSearch = (value: string) => {
     const trimmed = value.trim();
     if (!trimmed) return;
-    navigate(`/search?q=${encodeURIComponent(trimmed)}`);
+    if (/^\d+$/.test(trimmed)) {
+      const num = parseInt(trimmed, 10);
+      if (byNumber?.has(num)) {
+        navigate(`/hymns/${num}`);
+        return;
+      }
+    }
+    navigate(`/hymns?q=${encodeURIComponent(trimmed)}`);
   };
 
   return (
@@ -31,7 +58,6 @@ export const HomePage: React.FC = () => {
         className="relative overflow-hidden -mx-4 sm:-mx-6 px-4 sm:px-6 pt-12 pb-14 sm:pt-16 sm:pb-16 text-center bg-[image:var(--gradient-brand)]"
         aria-labelledby="hero-heading"
       >
-        {/* Subtle gold rule accents — decorative only */}
         <span
           aria-hidden
           className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-6 w-24 h-[3px] rounded-full bg-gold/70"
@@ -46,8 +72,7 @@ export const HomePage: React.FC = () => {
         />
 
         <div className="relative max-w-3xl mx-auto">
-          {/* Organization line */}
-          <p className="text-[11px] sm:text-xs font-semibold tracking-[0.18em] uppercase text-white/70 mb-4">
+          <p className="text-xs font-semibold tracking-widest uppercase text-white/70 mb-4">
             The Apostolic Church Nigeria · Great-Ilasa District
           </p>
 
@@ -58,9 +83,10 @@ export const HomePage: React.FC = () => {
           <p className="mt-3 text-base sm:text-lg text-white/85">
             Hymns for worship, wherever you are.
           </p>
-          <p className="mt-1 text-sm text-white/60">Ñwed Ikwọ Efik — the Efik hymn collection</p>
+          <p className="mt-1 text-sm text-white/60">
+            Ñwed Ikwọ Efik — {hymns.length || 366} Efik hymns
+          </p>
 
-          {/* Prominent search on dark surface */}
           <div className="mt-7 max-w-2xl mx-auto [&_input]:bg-white [&_input]:border-transparent [&_input]:text-[#0a1f3d] [&_input]:placeholder:text-[#7b8ba1]">
             <SearchBar
               size="large"
@@ -71,91 +97,69 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* Primary actions — gold CTA + white outline secondary */}
           <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
             <button
               type="button"
               onClick={() => navigate('/hymns')}
-              className="inline-flex items-center justify-center h-11 px-6 rounded-[10px] bg-gold text-on-gold hover:bg-gold-strong text-sm font-semibold transition-colors focus-ring shadow-xs"
+              className="inline-flex items-center justify-center min-h-11 px-6 rounded-xl bg-gold text-on-gold hover:bg-gold-strong text-sm font-semibold transition-colors focus-ring shadow-xs"
             >
-              Browse Hymns
+              Browse All Hymns
             </button>
             <button
               type="button"
               onClick={openGoToHymn}
-              className="inline-flex items-center justify-center h-11 px-6 rounded-[10px] border border-white/45 text-white hover:bg-white/10 text-sm font-semibold transition-colors focus-ring"
+              className="inline-flex items-center justify-center min-h-11 px-6 rounded-xl border border-white/45 text-white hover:bg-white/10 text-sm font-semibold transition-colors focus-ring"
             >
-              Go to Hymn
+              Go to Number
             </button>
           </div>
         </div>
       </section>
 
       {/* Recently Viewed */}
-      {recentHymns.length > 0 && (
+      {recentItems.length > 0 && (
         <section aria-labelledby="recent-heading">
           <div className="flex items-center justify-between mb-3">
-            <h2 id="recent-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <Clock size={15} className="text-subtle-foreground" />
+            <h2
+              id="recent-heading"
+              className="flex items-center gap-2 text-sm font-semibold text-foreground"
+            >
+              <Clock size={15} className="text-subtle-foreground" aria-hidden />
               Recently Viewed
             </h2>
             <Link
-              to="/history"
+              to="/hymns?tab=recent"
               className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-ring rounded-sm"
             >
-              View all <ArrowRight size={13} />
+              View all <ArrowRight size={13} aria-hidden />
             </Link>
           </div>
-          <HymnList hymns={recentHymns} />
+          <VirtualHymnList items={recentItems} />
         </section>
       )}
 
-      {/* Browse by Category */}
-      <section aria-labelledby="categories-heading">
-        <div className="flex items-center justify-between mb-3">
-          <h2 id="categories-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <LayoutGrid size={15} className="text-subtle-foreground" />
-            Browse by Category
-          </h2>
-          <Link
-            to="/categories"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-ring rounded-sm"
-          >
-            All categories <ArrowRight size={13} />
-          </Link>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {CATEGORIES.slice(0, 8).map((cat) => (
-            <Link
-              key={cat.id}
-              to={`/categories/${cat.slug}`}
-              className="group flex items-center justify-between gap-2 px-4 py-3.5 rounded-[12px] border border-border bg-surface hover:border-primary-soft-border hover:bg-surface-secondary transition-colors focus-ring"
-            >
-              <span className="font-serif font-semibold text-sm text-foreground group-hover:text-primary transition-colors truncate">
-                {cat.name}
-              </span>
-              <span className="text-[11px] font-semibold text-subtle-foreground shrink-0 tabular-nums">
-                {cat.hymnCount}
-              </span>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* Featured hymns */}
+      {/* Selected Efik Hymns */}
       <section aria-labelledby="featured-heading" className="pb-4">
         <div className="flex items-center justify-between mb-3">
-          <h2 id="featured-heading" className="text-sm font-semibold text-foreground">
-            Well-loved Hymns
+          <h2
+            id="featured-heading"
+            className="flex items-center gap-2 text-sm font-semibold text-foreground"
+          >
+            <BookOpen size={15} className="text-subtle-foreground" aria-hidden />
+            Efik Hymns
           </h2>
           <Link
             to="/hymns"
             className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline focus-ring rounded-sm"
           >
-            Browse all <ArrowRight size={13} />
+            Browse all {hymns.length || 366} <ArrowRight size={13} aria-hidden />
           </Link>
         </div>
-        <HymnList hymns={featuredHymns} />
+        {loading ? (
+          <HymnListSkeleton count={6} />
+        ) : (
+          <VirtualHymnList items={featuredItems} />
+        )}
       </section>
     </div>
   );

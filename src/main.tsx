@@ -18,6 +18,14 @@ try {
   document.documentElement.setAttribute('data-theme', 'light')
 }
 
+// In local dev, clear any previously installed PWA service worker so stale
+// cached builds never mask live changes.
+if (import.meta.env.DEV && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then((regs) => {
+    regs.forEach((reg) => reg.unregister().catch(() => {}))
+  })
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
